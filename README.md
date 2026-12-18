@@ -4,17 +4,17 @@
 
 ClickPilot 是 Windows 上的 Chrome 操作錄製與重播工具。將網頁操作記錄為可編輯的 JSON Lines 腳本，再依指定次數執行。
 
-目前程式版本：**1.0.5**。視窗標題會顯示版本號；原始碼以 `main` 分支為準。
+目前程式版本：**1.0.6**。視窗標題會顯示版本號；原始碼以 `main` 分支為準。
 
 ## 主要功能
 
-- **側錄網頁操作**：開啟 Chrome 後，使用「側錄網頁」的開始、暫停、繼續及結束，記錄點擊、文字輸入、貼上及 Enter。
+- **側錄網頁操作**：開啟 Chrome 後，使用「側錄網頁操作」的開始、暫停、繼續及結束，記錄點擊、文字輸入、貼上及 Enter；錄製期間關閉目前網頁會自動結束錄製。
 - **編輯及執行腳本**：在帶有行號的編輯區修改 JSON Lines，儲存或開啟腳本，指定重複次數，也可停止執行。
 - **一次開啟多個腳本**：在「開啟腳本」的選擇視窗中選取多個檔案，程式依選擇視窗回傳的順序載入，並以 `<====檔名====>` 標示每個檔案。執行時會略過標示，依編輯區的順序連續執行；載入會取代編輯區原有內容。
 - **插入指令**：在游標所在行插入開啟網址、等待、關閉 Chrome 與錄影指令。等待可輸入 `時:分:秒`、`分:秒` 或秒數，最後一段秒數可使用小數。
 - **錄製分頁影片**：依腳本選取網頁區域，錄製畫面與分頁聲音，支援暫停、繼續及結束；可沿用上次範圍並開啟影片資料夾。
 - **取得 XPath 文字**：將第一個符合 XPath 的元素文字複製到剪貼簿，在 XPath 欄位下方顯示紅色通知。
-- **網址與視窗**：網址欄預設為 Google，保存最近 30 個成功開啟的網址；支援視窗置頂，以及下次啟動時還原位置、大小和輸入狀態。
+- **網址與視窗**：啟動時可輸入或略過目標網址，空白腳本會自動加入開啟網址指令；網址欄保存最近 30 個成功開啟的網址；支援視窗置頂，以及下次啟動時還原位置、大小和輸入狀態。
 
 ## 下載與安裝
 
@@ -23,7 +23,7 @@ ClickPilot 是 Windows 上的 Chrome 操作錄製與重播工具。將網頁操�
 ## 使用方式
 
 1. 輸入網址，按「開啟 Chrome」；省略協定時會加上 `https://`。點選網址欄可選擇最近開啟的網址。
-2. 在「側錄網頁」按「開始」，操作 Chrome，再按「暫停」或「結束」。暫停後可按「繼續」。
+2. 在「側錄網頁操作」按「開始」，操作 Chrome，再按「暫停」或「結束」。暫停後可按「繼續」。
 3. 在編輯區檢查或修改腳本，按「存檔」保存；也可用「開啟腳本」一次選擇一個或多個檔案。
 4. 輸入執行次數，按「執行腳本」。執行期間可按「停止執行」；等待操作可被中斷。
 
@@ -54,7 +54,7 @@ XPath 依賴網頁結構，網頁改版後可能需要調整。錄製使用 Chro
 
 ## 從原始碼執行和開發
 
-需要 Windows、Google Chrome、Git 和 Python（1.0.5 的 MSI 使用 Python 3.12 建置）。在 PowerShell 執行：
+需要 Windows、Google Chrome、Git 和 Python（1.0.6 的 MSI 使用 Python 3.12 建置）。在 PowerShell 執行：
 
 ```powershell
 git clone https://github.com/funny4875/ClickPilot.git
@@ -81,7 +81,7 @@ python -m unittest discover -s tests
 python -m pip install pyinstaller
 python -m PyInstaller --noconfirm ClickPilot.spec
 candle.exe installer.wxs
-light.exe -out ClickPilot-1.0.5.msi installer.wixobj
+light.exe -out ClickPilot-1.0.6.msi installer.wixobj
 ```
 
 程式視窗版本在 `app.py` 的 `APP_VERSION`，MSI 版本在 `installer.wxs` 的 `Product` `Version`；發佈新版時需同步更新。MSI 使用 per-user 安裝，並透過既有 UpgradeCode 支援升級。

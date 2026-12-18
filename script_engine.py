@@ -407,7 +407,8 @@ def read_recording(driver):
         try:
             payload = json.loads(message[message.index('"' + marker):])
             action = json.loads(payload[len(marker):])
-            action.setdefault('name', '')
+            names = {'click':'點擊', 'clear':'清空輸入欄位', 'send_keys':'輸入文字', 'paste':'貼上文字', 'key':'按下按鍵'}
+            action = {'name': action.get('name') or names.get(action.get('action'), action.get('action', '操作')), **{k: v for k, v in action.items() if k != 'name'}}
             action.setdefault('timeout', 15)
             actions.append(action)
         except (ValueError, TypeError):
