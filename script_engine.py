@@ -14,6 +14,7 @@ from selenium.webdriver.chrome.webdriver import WebDriver as ChromeDriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.support.ui import Select
 from selenium.common.exceptions import (StaleElementReferenceException,
     ElementClickInterceptedException, ElementNotInteractableException)
 
@@ -33,7 +34,7 @@ RECORDER = r'''(() => {
  }
  function record(obj) { console.error('__DOC_ACTION__' + JSON.stringify(obj)); }
  document.addEventListener('click', e => {
-   if (window.__docRecording && e.isTrusted && e.target instanceof Element) record({action:'click', xpath:path(e.target)});
+   if (window.__docRecording && e.isTrusted && e.target instanceof Element && !e.target.closest('select')) record({action:'click', xpath:path(e.target)});
  }, true);
  let saved = new WeakMap();
  if (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement) saved.set(document.activeElement, document.activeElement.value);
@@ -41,7 +42,7 @@ RECORDER = r'''(() => {
    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) saved.set(e.target, e.target.value);
  }, true);
  function saveInput(el) {
-   if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
+   if (!window.__docKeyboard || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
    if (['checkbox','radio','file','button','submit'].includes(el.type)) return;
    if (saved.get(el) === el.value) return;
    saved.set(el, el.value);
@@ -50,7 +51,7 @@ RECORDER = r'''(() => {
  }
  window.__docFlush = () => { if (window.__docRecording) saveInput(document.activeElement); };
  document.addEventListener('paste', e => {
-   if (!window.__docRecording || !e.isTrusted || !(e.target instanceof Element)) return;
+   if (!window.__docRecording || !window.__docKeyboard || !e.isTrusted || !(e.target instanceof Element)) return;
    const el = e.target;
    if (!e.clipboardData || !e.clipboardData.types.includes('text/plain')) {
      record({action:'paste', xpath:path(el), value:'', error:'剪貼簿沒有可錄製的純文字'});
@@ -62,11 +63,30 @@ RECORDER = r'''(() => {
    el.addEventListener('input', () => { saved.set(el, el.value); }, {once:true});
  }, true);
  document.addEventListener('change', e => {
-   if (window.__docRecording && e.isTrusted) saveInput(e.target);
+   if (!window.__docRecording || !e.isTrusted) return;
+   if (e.target instanceof HTMLSelectElement) {
+     const el = e.target;
+     record({action:'select', xpath:path(el), options:Array.from(el.options).map((o, i) => ({o, i})).filter(x => x.o.selected).map(x => ({index:x.i, value:x.o.value, text:x.o.text}))});
+   } else saveInput(e.target);
  }, true);
  document.addEventListener('keydown', e => {
-   if (window.__docRecording && e.isTrusted && e.key === 'Enter' && e.target instanceof Element)
-     { saveInput(e.target); record({action:'key', xpath:path(e.target), value:'ENTER'}); }
+   if (!window.__docRecording || !window.__docKeyboard || !e.isTrusted || !(e.target instanceof Element)) return;
+   if (e.target.closest('select')) return;
+   const editing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+   const names = {Enter:'ENTER', Tab:'TAB', Escape:'ESCAPE', ArrowUp:'ARROW_UP', ArrowDown:'ARROW_DOWN', ArrowLeft:'ARROW_LEFT', ArrowRight:'ARROW_RIGHT', Home:'HOME', End:'END', PageUp:'PAGE_UP', PageDown:'PAGE_DOWN', Insert:'INSERT', Delete:'DELETE', Backspace:'BACKSPACE', ' ':'SPACE'};
+   const shortcut = e.ctrlKey || e.altKey || e.metaKey;
+   if (shortcut && e.key.toLowerCase() === 'v' && e.ctrlKey && !e.altKey && !e.metaKey) return;
+   if (['Control','Shift','Alt','Meta'].includes(e.key)) return;
+   if (editing && !shortcut && !['Enter','Tab','Escape'].includes(e.key)) return;
+   const value = names[e.key] || (/^F([1-9]|1[0-2])$/.test(e.key) ? e.key : (shortcut || !editing) && e.key.length === 1 ? e.key : null);
+   if (!value) return;
+   saveInput(e.target);
+   const modifiers = [];
+   if (e.ctrlKey) modifiers.push('CONTROL');
+   if (e.altKey) modifiers.push('ALT');
+   if (e.shiftKey) modifiers.push('SHIFT');
+   if (e.metaKey) modifiers.push('META');
+   record({action:'key', xpath:path(e.target), value, modifiers});
  }, true);
 })();'''
 
@@ -204,6 +224,9 @@ class ImageRecognizer:
         return text.upper() if case == 'upper' else text.lower() if case == 'lower' else text
 
 
+KEY_NAMES = {'ENTER', 'TAB', 'ESCAPE', 'ARROW_UP', 'ARROW_DOWN', 'ARROW_LEFT', 'ARROW_RIGHT', 'HOME', 'END', 'PAGE_UP', 'PAGE_DOWN', 'INSERT', 'DELETE', 'BACKSPACE', 'SPACE'} | {f'F{i}' for i in range(1, 13)}
+
+
 def parse_script(content):
     steps = []
     for number, line in enumerate(content.splitlines(), 1):
@@ -211,7 +234,7 @@ def parse_script(content):
             continue
         try:
             step = json.loads(line)
-            if not isinstance(step, dict) or step.get('action') not in ('click', 'clear', 'send_keys', 'paste', 'key', 'wait', 'wait_for', 'navigate', 'close_browser', 'video_start', 'video_pause', 'video_stop') + OUTPUT_ACTIONS:
+            if not isinstance(step, dict) or step.get('action') not in ('click', 'clear', 'send_keys', 'paste', 'key', 'select', 'wait', 'wait_for', 'navigate', 'close_browser', 'video_start', 'video_pause', 'video_stop') + OUTPUT_ACTIONS:
                 raise ValueError('需指定有效的 action')
             action = step['action']
             if action not in ('set', 'wait', 'navigate', 'close_browser', 'video_start', 'video_pause', 'video_stop') and (not isinstance(step.get('xpath'), str) or not step['xpath'].strip()):
@@ -237,8 +260,17 @@ def parse_script(content):
                 raise ValueError(str(step['error']))
             if action in ('send_keys', 'paste', 'key') and not isinstance(step.get('value'), str):
                 raise ValueError('需指定文字 value')
-            if action == 'key' and step['value'].upper() not in ('ENTER', 'TAB', 'ESCAPE'):
-                raise ValueError('key 僅支援 ENTER、TAB、ESCAPE')
+            if action == 'key':
+                value = step['value']
+                if not (len(value) == 1 or value.upper() in KEY_NAMES):
+                    raise ValueError('不支援的按鍵')
+                modifiers = step.get('modifiers', [])
+                if not isinstance(modifiers, list) or any(m not in ('CONTROL', 'ALT', 'SHIFT', 'META') for m in modifiers) or len(set(modifiers)) != len(modifiers):
+                    raise ValueError('modifiers 必須是有效且不重複的修飾鍵清單')
+            if action == 'select':
+                options = step.get('options')
+                if not isinstance(options, list) or any(not isinstance(o, dict) or isinstance(o.get('index'), bool) or not isinstance(o.get('index'), int) or o['index'] < 0 or not isinstance(o.get('value'), str) or not isinstance(o.get('text'), str) for o in options) or len({o['index'] for o in options}) != len(options):
+                    raise ValueError('select 需指定有效的 options 清單')
             for key in ('seconds', 'timeout'):
                 if key in step:
                     val = step[key]
@@ -358,7 +390,21 @@ def _run_script(driver, steps, count, variables, stop, progress, recorder, on_dr
                             elif action == 'clear': element.clear()
                             elif action == 'send_keys': element.send_keys(value)
                             elif action == 'paste': paste_text(element, value)
-                            elif action == 'key': element.send_keys(getattr(Keys, value.upper()))
+                            elif action == 'key':
+                                key = getattr(Keys, value.upper()) if value.upper() in KEY_NAMES else value
+                                element.send_keys(*(getattr(Keys, m) for m in step.get('modifiers', [])), key, Keys.NULL)
+                            elif action == 'select':
+                                select = Select(element)
+                                options = step['options']
+                                if not select.is_multiple and len(options) != 1:
+                                    raise ValueError('單選選單必須有一個選項')
+                                available = select.options
+                                for option in options:
+                                    index = option['index']
+                                    if index >= len(available) or available[index].get_attribute('value') != option['value'] or available[index].get_property('text') != option['text']:
+                                        raise ValueError(f'選單第 {index + 1} 個選項與錄製時不同')
+                                if select.is_multiple: select.deselect_all()
+                                for option in options: select.select_by_index(option['index'])
                             elif action == 'read_text': variables[step['into']] = element.text
                             elif action == 'read_value': variables[step['into']] = str(element.get_property('value') or '')
                             elif action == 'read_attribute':
@@ -386,10 +432,11 @@ def _run_script(driver, steps, count, variables, stop, progress, recorder, on_dr
                 raise RuntimeError(f"第 {cycle} 次、第 {line} 行（{step.get('name') or action}）失敗：{exc}") from exc
 
 
-def start_recording(driver):
-    identifier = driver.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': RECORDER})['identifier']
+def start_recording(driver, record_keyboard=True):
+    source = 'window.__docKeyboard = ' + json.dumps(record_keyboard) + ';' + RECORDER
+    identifier = driver.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': source})['identifier']
     try:
-        driver.execute_script(RECORDER + '; window.__docRecording = true;')
+        driver.execute_script(source + '; window.__docRecording = true;')
         driver.get_log('browser')
     except Exception:
         driver.execute_cdp_cmd('Page.removeScriptToEvaluateOnNewDocument', {'identifier': identifier})
@@ -407,7 +454,7 @@ def read_recording(driver):
         try:
             payload = json.loads(message[message.index('"' + marker):])
             action = json.loads(payload[len(marker):])
-            names = {'click':'點擊', 'clear':'清空輸入欄位', 'send_keys':'輸入文字', 'paste':'貼上文字', 'key':'按下按鍵'}
+            names = {'click':'點擊', 'clear':'清空輸入欄位', 'send_keys':'輸入文字', 'paste':'貼上文字', 'key':'按下按鍵', 'select':'選取選單選項'}
             action = {'name': action.get('name') or names.get(action.get('action'), action.get('action', '操作')), **{k: v for k, v in action.items() if k != 'name'}}
             action.setdefault('timeout', 15)
             actions.append(action)

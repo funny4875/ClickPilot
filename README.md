@@ -8,7 +8,7 @@ ClickPilot 是 Windows 上的 Chrome 操作錄製與重播工具。將網頁操�
 
 ## 主要功能
 
-- **側錄網頁操作**：開啟 Chrome 後，使用「側錄網頁操作」的開始、暫停、繼續及結束，記錄點擊、文字輸入、貼上及 Enter；錄製期間關閉目前網頁會自動結束錄製。
+- **側錄網頁操作**：開啟 Chrome 後，使用「側錄網頁操作」的開始、暫停、繼續及結束，記錄點擊及原生下拉選單選項；勾選「側錄鍵盤動作」時也記錄文字輸入、貼上及支援的按鍵；錄製期間關閉目前網頁會自動結束錄製。
 - **編輯及執行腳本**：在帶有行號的編輯區修改 JSON Lines，儲存或開啟腳本，指定重複次數，也可停止執行。
 - **一次開啟多個腳本**：在「開啟腳本」的選擇視窗中選取多個檔案，程式依選擇視窗回傳的順序載入，並以 `<====檔名====>` 標示每個檔案。執行時會略過標示，依編輯區的順序連續執行；載入會取代編輯區原有內容。
 - **插入指令**：在游標所在行插入開啟網址、等待、關閉 Chrome 與錄影指令。等待可輸入 `時:分:秒`、`分:秒` 或秒數，最後一段秒數可使用小數。
@@ -16,9 +16,11 @@ ClickPilot 是 Windows 上的 Chrome 操作錄製與重播工具。將網頁操�
 - **取得 XPath 文字**：將第一個符合 XPath 的元素文字複製到剪貼簿，在 XPath 欄位下方顯示紅色通知。
 - **網址與視窗**：啟動時可輸入或略過目標網址，空白腳本會自動加入開啟網址指令；網址欄保存最近 30 個成功開啟的網址；支援視窗置頂，以及下次啟動時還原位置、大小和輸入狀態。
 
+目前版本：**1.0.7**。
+
 ## 下載與安裝
 
-從 [最新 Release](https://github.com/funny4875/ClickPilot/releases/latest) 下載 最新的 `ClickPilot` MSI 安裝檔，執行安裝程式，再從桌面或開始功能表開啟 ClickPilot。需要 Windows 及已安裝的 Google Chrome；首次啟動瀏覽器時 Selenium 可能需要網路下載相容的 ChromeDriver。
+從 [最新 Release](https://github.com/funny4875/ClickPilot/releases/latest) 下載 最新的 `ClickPilot` MSI 安裝檔，執行安裝程式，再從桌面或開始功能表開啟 ClickPilot。程式啟動時會在背景檢查 GitHub 最新版本，發現新版時會詢問是否開啟官方下載頁面；離線時不影響使用。需要 Windows 及已安裝的 Google Chrome；首次啟動瀏覽器時 Selenium 可能需要網路下載相容的 ChromeDriver。
 
 ## 使用方式
 
@@ -36,7 +38,7 @@ ClickPilot 是 Windows 上的 Chrome 操作錄製與重播工具。將網頁操�
 {"name":"輸入 PIN","action":"send_keys","xpath":"/html[1]/body[1]/input[1]","value":"${PIN}","timeout":5}
 ```
 
-支援 `click`、`clear`、`send_keys`、`paste`、`key`、`wait`、`wait_for`、`navigate` 與 `close_browser`。可使用「等待」及「開啟網址」按鈕，在游標所在行插入指令。「等待」接受時:分:秒、分:秒或秒數。開啟網址會建立新的 Chrome 視窗，後續腳本操作會在新視窗執行；原有視窗會保留至程式關閉。「關閉 Chrome」指令會關閉目前腳本使用的瀏覽器；若正在錄影，請先結束錄影。程式啟動後可直接執行腳本，例如先執行「開啟網址」。`key` 支援 `ENTER`、`TAB`、`ESCAPE`；空行與 `#` 開頭的註解會略過。
+支援 `click`、`clear`、`send_keys`、`paste`、`key`、`select`、`wait`、`wait_for`、`navigate` 與 `close_browser`。可使用「等待」及「開啟網址」按鈕，在游標所在行插入指令。「等待」接受時:分:秒、分:秒或秒數。開啟網址會建立新的 Chrome 視窗，後續腳本操作會在新視窗執行；原有視窗會保留至程式關閉。「關閉 Chrome」指令會關閉目前腳本使用的瀏覽器；若正在錄影，請先結束錄影。程式啟動後可直接執行腳本，例如先執行「開啟網址」。`key` 支援 Enter、Tab、方向鍵、功能鍵及常用修飾鍵組合；空行與 `#` 開頭的註解會略過。
 
 ```json
 {"name":"等待清單","action":"wait_for","xpath":"//*[@id='list']","timeout":30}
@@ -47,6 +49,8 @@ ClickPilot 是 Windows 上的 Chrome 操作錄製與重播工具。將網頁操�
 ```
 
 每個 XPath 步驟都會等待目標可見且啟用，並在元素變動或點擊被遮擋時重新嘗試，直到可操作或超過 `timeout` 秒（預設 15 秒）。`wait_for` 只等待元件，`wait` 則固定等待秒數。按「停止執行」可中斷等待；逾時會顯示執行次數、行號、步驟與 XPath。
+
+「側錄鍵盤動作」預設勾選；取消勾選後不記錄文字輸入、貼上及按鍵，點擊及原生 HTML 下拉選單仍會記錄。選項記錄索引、值和文字，回放時若選項已改變會停止並提示；自訂下拉選單則依一般點擊處理。鍵盤側錄只涵蓋網頁內的動作，文字欄位以最終內容重現，非逐鍵記錄；瀏覽器快捷鍵或網頁未接收到的按鍵不一定能記錄。暫停後可調整選項再繼續。
 
 錄製時，文字欄位會記錄為 `clear` 與 `send_keys`，按 Enter 前或暫停、結束錄製時也會儲存尚未失焦的輸入。Ctrl+V 會記錄為 `paste`，回放時暫存並嘗試還原剪貼簿；若剪貼簿含無法安全備份的圖片或特殊格式，會停止並提示。`${PIN}` 等變數在執行前要求輸入，密碼欄位錄製為 `${PIN}`。非密碼類型的敏感欄位可能記錄明文，請在儲存前檢查。
 
@@ -81,7 +85,7 @@ python -m unittest discover -s tests
 python -m pip install pyinstaller
 python -m PyInstaller --noconfirm ClickPilot.spec
 candle.exe installer.wxs
-light.exe -out ClickPilot-1.0.6.msi installer.wixobj
+light.exe -out ClickPilot-1.0.7.msi installer.wixobj
 ```
 
 程式視窗版本在 `app.py` 的 `APP_VERSION`，MSI 版本在 `installer.wxs` 的 `Product` `Version`；發佈新版時需同步更新。MSI 使用 per-user 安裝，並透過既有 UpgradeCode 支援升級。

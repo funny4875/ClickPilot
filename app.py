@@ -5,6 +5,8 @@ from selenium.webdriver.chrome.webdriver import WebDriver as ChromeDriver
 from selenium.webdriver.chrome.options import Options
 import script_engine
 import video_recorder
+import update_check
+import webbrowser
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
@@ -12,7 +14,7 @@ from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.support import expected_conditions as EC
 
 
-APP_VERSION = '1.0.6'
+APP_VERSION = '1.0.7'
 
 class App:
  def __init__(self, root):
@@ -52,6 +54,8 @@ class App:
   record_group=ttk.LabelFrame(root,text='側錄網頁操作',padding=6); record_group.pack(fill='x',padx=8,pady=4)
   for key,label,cmd in [('開始錄製','開始',self.start),('暫停錄製','暫停',self.pause),('結束錄製','結束',self.finish)]:
    b=ttk.Button(record_group,text=label,command=cmd); b.pack(side='left',padx=2); self.buttons[key]=b
+  self.record_keyboard=tk.BooleanVar(value=True)
+  self.keyboard_check=ttk.Checkbutton(record_group,text='側錄鍵盤動作',variable=self.record_keyboard); self.keyboard_check.pack(side='left',padx=6)
   for text,cmd in [('開啟腳本',self.load),('存檔',self.save)]:
    b=ttk.Button(record_group,text=text,command=cmd); b.pack(side='left',padx=6); self.buttons[text]=b
   bar=ttk.Frame(root,padding=(8,0)); bar.pack(fill='x'); self.runbtn=ttk.Button(bar,text='執行腳本',command=self.run); self.runbtn.pack(side='left'); self.count=ttk.Entry(bar,width=5); self.count.insert(0,'1'); self.count.pack(side='left',padx=5); ttk.Label(bar,text='次').pack(side='left'); self.stopbtn=ttk.Button(bar,text='停止執行',command=self.stop_event.set); self.stopbtn.pack(side='left',padx=10); self.status=ttk.Label(bar,text='準備就緒'); self.status.pack(side='left',padx=10)
@@ -89,6 +93,10 @@ class App:
   frame=ttk.Frame(root,padding=8); frame.pack(fill='both',expand=True); self.lines=tk.Text(frame,font=('Consolas',14),width=5,state='disabled',takefocus=0,bg='#e4edf4',fg='#546d80',wrap='none'); self.lines.grid(row=0,column=0,sticky='ns'); self.editor=tk.Text(frame,font=('Consolas',14),bg='#ffffff',fg='#1b3042',insertbackground='#1b3042',selectbackground='#a8d3e9',wrap='none',undo=True); self.editor.grid(row=0,column=1,sticky='nsew'); y=ttk.Scrollbar(frame,orient='vertical',command=self.scroll); self.ybar=y; y.grid(row=0,column=2,sticky='ns'); x=ttk.Scrollbar(frame,orient='horizontal',command=self.editor.xview); x.grid(row=1,column=1,sticky='ew'); self.editor.configure(yscrollcommand=self.yscroll,xscrollcommand=x.set); frame.rowconfigure(0,weight=1); frame.columnconfigure(1,weight=1); self.editor.bind('<<Modified>>',self.modified); self.refresh(); root.after(150,self.poll); root.protocol('WM_DELETE_WINDOW',self.close)
   self.restore_inputs()
   root.after(100,self.ask_initial_url)
+  self.worker(self.check_update)
+ def check_update(self):
+  version=update_check.latest_update(APP_VERSION)
+  if version: self.q.put(('update_available',version))
  def ask_initial_url(self):
   url=simpledialog.askstring('設定目標網址','請輸入網頁自動化操作的目標網址；按取消可略過。',parent=self.root,initialvalue=self.url.get())
   if url is not None and url.strip():
@@ -130,11 +138,12 @@ class App:
     for key,field in self.region_fields.items():
      if isinstance(region.get(key),str): field.delete(0,'end'); field.insert(0,region[key])
    if isinstance(data.get('editor'),str): self.editor.insert('1.0',data['editor'])
+   if isinstance(data.get('record_keyboard'),bool): self.record_keyboard.set(data['record_keyboard'])
    if isinstance(data.get('reuse_region'),bool): self.reuse_region.set(data['reuse_region'])
    if isinstance(data.get('always_on_top'),bool): self.always_on_top.set(data['always_on_top']); self.apply_topmost()
   except (OSError,ValueError,TypeError,tk.TclError): pass
  def save_inputs(self):
-  data={'url':self.url.get(),'count':self.count.get(),'xpath':self.xpath_entry.get(),'region':{key:field.get() for key,field in self.region_fields.items()},'editor':self.editor.get('1.0','end-1c'),'reuse_region':self.reuse_region.get(),'always_on_top':self.always_on_top.get()}
+  data={'url':self.url.get(),'count':self.count.get(),'xpath':self.xpath_entry.get(),'region':{key:field.get() for key,field in self.region_fields.items()},'editor':self.editor.get('1.0','end-1c'),'record_keyboard':self.record_keyboard.get(),'reuse_region':self.reuse_region.get(),'always_on_top':self.always_on_top.get()}
   self.input_settings_path.parent.mkdir(parents=True,exist_ok=True)
   self.input_settings_path.write_text(json.dumps(data,ensure_ascii=False),encoding='utf-8')
  def get_xpath_text(self):
@@ -208,6 +217,7 @@ class App:
   connected=self.driver is not None
   for k,enabled in {'開啟 Chrome':self.state=='idle','開始錄製':connected and self.state in ('idle','paused'),'暫停錄製':self.state=='recording','結束錄製':self.state in ('recording','paused'),'開啟腳本':self.state=='idle','存檔':self.state in ('idle','paused')}.items(): self.buttons[k].config(state='normal' if enabled else 'disabled')
   self.get_text_btn.config(state='normal' if connected and self.state=='idle' else 'disabled')
+  self.keyboard_check.config(state='disabled' if self.state in ('recording','pausing','finishing') else 'normal')
   self.buttons['開始錄製'].config(text='繼續' if self.state=='paused' else '開始'); self.runbtn.config(state='normal' if self.state=='idle' else 'disabled'); self.stopbtn.config(state='normal' if self.state=='running' else 'disabled')
  def worker(self,fn): threading.Thread(target=fn,daemon=True).start()
  def show_url_history(self,event):
@@ -235,11 +245,11 @@ class App:
    except Exception as e: self.driver=None; self.q.put(('error',str(e)))
   self.worker(work)
  def start(self):
-  self.state='recording'; self.refresh(); self.status.config(text='錄製中'); self.worker(self.record)
+  self.record_keyboard_enabled=self.record_keyboard.get(); self.state='recording'; self.refresh(); self.status.config(text='錄製中'); self.worker(self.record)
  def record(self):
   identifier=None
   try:
-   identifier=script_engine.start_recording(self.driver)
+   identifier=script_engine.start_recording(self.driver,self.record_keyboard_enabled)
    while self.state=='recording':
     # Accessing the current handle detects a closed recorded tab even if others remain.
     self.driver.current_window_handle
@@ -319,6 +329,8 @@ class App:
      for s in m[1]:
       if self.editor.get('1.0','end-1c') and not self.editor.get('1.0','end-1c').endswith('\n'):self.editor.insert('end','\n')
       self.editor.insert('end',json.dumps(s,ensure_ascii=False)+'\n'); self.editor.see('end')
+    elif m[0]=='update_available':
+     if self.state!='closing' and messagebox.askyesno('發現新版',f'ClickPilot {m[1]} 已發布。要開啟官方下載頁面嗎？',parent=self.root): webbrowser.open(update_check.RELEASES_URL)
     elif m[0]=='record_browser_closed':
      if m[1] in self.drivers: self.drivers.remove(m[1])
      if self.driver is m[1]: self.driver=None

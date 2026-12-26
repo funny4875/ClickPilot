@@ -60,6 +60,40 @@ class BrowserTests(unittest.TestCase):
         finally:
             script_engine.stop_recording(self.driver, ident)
 
+    def test_select_record_and_replay(self):
+        from selenium.webdriver.support.ui import Select
+        self.driver.execute_script("document.body.innerHTML = '<select id=choice><option value=a>Alpha</option><option value=b>Beta</option></select>'")
+        ident = script_engine.start_recording(self.driver)
+        try:
+            select = Select(self.driver.find_element(By.ID, 'choice'))
+            select._el.send_keys(Keys.ARROW_DOWN)
+            actions = script_engine.read_recording(self.driver)
+            selected = [a for a in actions if a['action'] == 'select']
+            self.assertEqual(selected[0]['options'], [{'index': 1, 'value': 'b', 'text': 'Beta'}])
+        finally:
+            script_engine.stop_recording(self.driver, ident)
+        select.select_by_index(0)
+        import json
+        script_engine.run_script(self.driver, script_engine.parse_script(json.dumps(selected[0])), 1, {}, threading.Event(), lambda *a: None)
+        self.assertEqual(select.first_selected_option.text, 'Beta')
+
+    def test_keyboard_setting_and_special_key(self):
+        ident = script_engine.start_recording(self.driver, False)
+        field = self.driver.find_element(By.ID, 'field')
+        field.click()
+        field.send_keys('hello', Keys.TAB)
+        script_engine.stop_recording(self.driver, ident)
+        self.assertEqual([a['action'] for a in script_engine.read_recording(self.driver)], ['click'])
+        ident = script_engine.start_recording(self.driver, True)
+        try:
+            field.click()
+            field.send_keys('x', Keys.TAB)
+            actions = script_engine.read_recording(self.driver)
+            self.assertEqual([a['action'] for a in actions], ['click', 'clear', 'send_keys', 'key'])
+            self.assertEqual(actions[-1]['value'], 'TAB')
+        finally:
+            script_engine.stop_recording(self.driver, ident)
+
     def test_paste_dispatch_and_validation(self):
         content = '{"action":"paste","xpath":"//*[@id=\'field\']","value":"${TEXT}"}'
         with patch('script_engine.paste_text') as paste:
